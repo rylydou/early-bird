@@ -8,6 +8,7 @@ import { Store } from "../src/store.ts";
 
 const CFG: AppConfig = {
   port: 8318,
+  host: "127.0.0.1",
   hubUrl: "http://127.0.0.1:8317",
   hubManagementKey: "mgmt",
   hubApiKey: "api",

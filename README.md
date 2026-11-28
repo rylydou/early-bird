@@ -25,6 +25,7 @@ Copy `.env.example` to `.env` and fill in your keys:
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `HOST` | `0.0.0.0` (`127.0.0.1` in `compose.yaml`) | Listen address. `127.0.0.1` keeps the UI on this machine only |
 | `PORT` | `8318` | Web UI / HTTP listen port |
 | `HUB_URL` | `http://127.0.0.1:8317` | CLIProxyAPI hub base URL (no trailing slash) |
 | `HUB_MANAGEMENT_KEY` | *(required)* | Hub management Bearer token (`GET /v0/management/auth-files`) |
@@ -45,16 +46,18 @@ bun install
 bun run dev
 ```
 
-### With Docker / Podman Compose (Dockge on TrueNAS)
+### With Docker Compose (Dockge on TrueNAS)
 
-`compose.yaml` uses `network_mode: host` so it can talk to a local CLIProxyAPI hub at `http://127.0.0.1:8317` and expose the UI on `PORT` (default `8318`):
+GitHub Actions builds and publishes `ghcr.io/rylydou/early-bird` on every push to `main` (tags `latest` and `sha-<commit>`). `compose.yaml` pulls that image and uses `network_mode: host`, so it can reach a hub that only listens on `127.0.0.1:8317`. By default the UI also only listens on `127.0.0.1:8318`, so put Tailscale Serve (or another proxy) in front of it, or set `HOST=0.0.0.0`.
 
 ```bash
-docker compose up -d --build
-# or with podman:
-podman build -t early-bird .
-podman run --rm --network host --env-file .env -v ./data:/data early-bird
+cp .env.example .env   # fill in keys
+docker compose up -d
 ```
+
+To update, pull the new image (Dockge: "Update"). To roll back, swap `latest` for a `sha-<commit>` tag.
+
+To build locally instead: `podman build -t early-bird . && podman run --rm --network host --env-file .env -v ./data:/data early-bird`
 
 ## How Auto Scheduling Works
 

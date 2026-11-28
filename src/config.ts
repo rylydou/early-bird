@@ -1,5 +1,6 @@
 export interface AppConfig {
   port: number;
+  host: string;
   hubUrl: string;
   hubManagementKey: string;
   hubApiKey: string;
@@ -39,6 +40,7 @@ export function loadConfig(): AppConfig {
 
   return {
     port: parsePositiveInt(env.PORT, 8318),
+    host: (env.HOST || "0.0.0.0").trim(),
     hubUrl: stripTrailingSlash(env.HUB_URL || "http://127.0.0.1:8317"),
     hubManagementKey: (env.HUB_MANAGEMENT_KEY || "").trim(),
     hubApiKey: (env.HUB_API_KEY || "").trim(),

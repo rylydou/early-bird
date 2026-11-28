@@ -1,21 +1,23 @@
 services:
   early-bird:
-    build: .
+    image: ghcr.io/rylydou/early-bird:latest
     container_name: early-bird
     restart: unless-stopped
+
+    # Host networking so it can reach a hub that only listens on 127.0.0.1:8317.
+    # `ports:` doesn't apply: it listens on the host's HOST:PORT directly.
+    # HOST=127.0.0.1 keeps the UI off the LAN (put Tailscale Serve or a proxy in front);
+    # use 0.0.0.0 to open it to the network.
     network_mode: host
     env_file:
       - .env
     environment:
+      HOST: ${HOST:-127.0.0.1}
       PORT: ${PORT:-8318}
       HUB_URL: ${HUB_URL:-http://127.0.0.1:8317}
       TZ: ${TZ:-America/Chicago}
       DATA_DIR: /data
+
+    # Settings and the ping log (SQLite)
     volumes:
       - ./data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${PORT:-8318}/healthz >/dev/null 2>&1 || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s

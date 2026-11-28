@@ -17,12 +17,12 @@ scheduler.start();
 
 const server = Bun.serve({
   port: config.port,
-  hostname: "0.0.0.0",
+  hostname: config.host,
   fetch: app.fetch,
 });
 
 console.log(
-  `[early-bird] listening on http://0.0.0.0:${server.port} (TZ=${config.timeZone}, hub=${config.hubUrl}, data=${config.dataDir})`
+  `[early-bird] listening on http://${config.host}:${server.port} (TZ=${config.timeZone}, hub=${config.hubUrl}, data=${config.dataDir})`
 );
 
 function shutdown(signal: string): void {
