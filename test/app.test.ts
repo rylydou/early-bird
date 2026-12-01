@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createApp } from "../src/app.ts";
 import type { AppConfig } from "../src/config.ts";
 import type { HubClientLike } from "../src/hub.ts";
+import { Router } from "../src/router.ts";
 import { Pinger } from "../src/pinger.ts";
 import { SchedulerService } from "../src/scheduler.ts";
 import { Store } from "../src/store.ts";
@@ -37,6 +38,7 @@ function setupApp() {
           disabled: false,
           status: "active",
           unavailable: false,
+          priority: 0,
           quota: {
             kind: "claude",
             reset5h: nowSec + 3600,
@@ -57,6 +59,7 @@ function setupApp() {
           disabled: false,
           status: "active",
           unavailable: false,
+          priority: 0,
           quota: {
             kind: "codex",
             windowMinutes: 43200,
@@ -72,12 +75,13 @@ function setupApp() {
     async pingClaude() {
       return { sessionId: "s", status: 200 };
     },
+    async setPriority() {},
     async pingGemini() {
       return { sessionId: "g", status: 200 };
     },
   };
   const pinger = new Pinger(CFG, hub, store);
-  const scheduler = new SchedulerService(CFG, hub, store, pinger);
+  const scheduler = new SchedulerService(CFG, hub, store, pinger, new Router(hub, store));
   const app = createApp({ config: CFG, store, scheduler, startedAtMs: Date.now() });
   return { app, store, scheduler };
 }

@@ -42,6 +42,10 @@
         <span class="stat-value" id="statNextRun">—</span>
       </div>
       <div class="stat-card">
+        <span class="stat-label">Routing (new Claude chats)</span>
+        <span class="stat-value" id="statRouting" title="">—</span>
+      </div>
+      <div class="stat-card">
         <span class="stat-label">Claude windows</span>
         <span class="stat-value" id="statWindows">—</span>
       </div>
@@ -96,6 +100,13 @@
               <label class="switch-label">
                 <input type="checkbox" id="chkAntigravityEnabled" />
                 <span>Best-effort Gemini ping (<code id="geminiModelLabel">gemini-4-neon</code>, off by default)</span>
+              </label>
+            </div>
+
+            <div class="toggle-row">
+              <label class="switch-label">
+                <input type="checkbox" id="chkRoutingEnabled" />
+                <span>Soonest-reset routing: new Claude chats go to the account whose weekly limit resets first</span>
               </label>
             </div>
 

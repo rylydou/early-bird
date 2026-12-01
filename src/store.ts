@@ -64,6 +64,7 @@ export class Store {
         accountOverrides: parsed.accountOverrides ?? {},
         antigravityPingEnabled: parsed.antigravityPingEnabled ?? false,
         maxTries: typeof parsed.maxTries === "number" && parsed.maxTries >= 1 ? parsed.maxTries : defaultMaxTries,
+        routingEnabled: parsed.routingEnabled ?? DEFAULT_SETTINGS.routingEnabled,
       };
     } catch {
       return {

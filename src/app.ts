@@ -105,15 +105,20 @@ export function createApp(deps: {
             ? raw.antigravityPingEnabled
             : current.antigravityPingEnabled,
         maxTries: maxTriesRaw,
+        routingEnabled:
+          typeof raw.routingEnabled === "boolean" ? raw.routingEnabled : current.routingEnabled,
       };
 
       store.saveSettings(updated);
       store.addEvent({
         account: "settings",
         action: "system",
-        result: `Updated settings (scheduler ${updated.schedulerEnabled ? "on" : "off"}, mode ${updated.sharedSchedule.mode}, gemini ping ${updated.antigravityPingEnabled ? "on" : "off"})`,
+        result: `Updated settings (scheduler ${updated.schedulerEnabled ? "on" : "off"}, mode ${updated.sharedSchedule.mode}, gemini ping ${updated.antigravityPingEnabled ? "on" : "off"}, routing ${updated.routingEnabled ? "on" : "off"})`,
         level: "info",
       });
+      if (updated.routingEnabled !== current.routingEnabled) {
+        await scheduler.applyRouting();
+      }
 
       return c.json({ ok: true, state: scheduler.getDashboardState() });
     } catch (err) {

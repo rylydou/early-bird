@@ -30,6 +30,17 @@ export interface AppSettings {
   accountOverrides: Record<string, AccountOverride>;
   antigravityPingEnabled: boolean;
   maxTries: number;
+  /** Soonest-reset-first routing: boost the Claude account whose weekly limit resets first. */
+  routingEnabled: boolean;
+}
+
+export interface RoutingStatus {
+  enabled: boolean;
+  preferredId: string | null;
+  preferredEmail: string | null;
+  reason: string;
+  lastAppliedAt: string | null;
+  error: string | null;
 }
 
 export interface ComputedPingSlot {
@@ -106,6 +117,8 @@ export interface HubAccount {
   disabled: boolean;
   status: string;
   unavailable: boolean;
+  /** Hub routing priority (higher goes first). 0 when unset. */
+  priority: number;
   quota: AccountQuota;
 }
 
@@ -153,4 +166,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   accountOverrides: {},
   antigravityPingEnabled: false,
   maxTries: 6,
+  routingEnabled: true,
 };

@@ -1,6 +1,7 @@
 import { isGotifyConfigured, type AppConfig } from "./config.ts";
 import type { HubClientLike } from "./hub.ts";
-import type { Pinger } from "./pinger.ts";
+import type { Pinger, PingOptions } from "./pinger.ts";
+import type { Router } from "./router.ts";
 import {
   computeSchedule,
   doesScheduleMatch,
@@ -29,7 +30,8 @@ export class SchedulerService {
     private readonly config: AppConfig,
     private readonly hub: HubClientLike,
     private readonly store: Store,
-    private readonly pinger: Pinger
+    private readonly pinger: Pinger,
+    private readonly router: Router
   ) {}
 
   start(): void {
@@ -60,10 +62,38 @@ export class SchedulerService {
       this.accounts = fresh;
       this.lastRefreshAt = new Date().toISOString();
       this.hubError = null;
+      // Pings level priorities on purpose; leave them alone until the run ends.
+      if (!this.pinger.isInFlight()) {
+        await this.applyRouting();
+      }
       return fresh;
     } catch (err) {
       this.hubError = err instanceof Error ? err.message : String(err);
       return this.accounts;
+    }
+  }
+
+  /** Update hub priorities from the latest account list and the current setting. */
+  async applyRouting(): Promise<void> {
+    const settings = this.store.getSettings(this.config.defaultMaxTries);
+    await this.router.apply(this.accounts, { enabled: settings.routingEnabled });
+  }
+
+  /**
+   * Run a ping with priorities levelled, so the hub's round-robin can reach every
+   * Claude account (a boosted account would otherwise catch every ping).
+   */
+  private async runPing(options: PingOptions): Promise<PingRunResult> {
+    const settings = this.store.getSettings(this.config.defaultMaxTries);
+    const level = settings.routingEnabled && !options.dryRun;
+    if (level) {
+      if (this.accounts.length === 0) await this.refreshAccounts();
+      await this.router.apply(this.accounts, { enabled: true, level: true });
+    }
+    try {
+      return await this.pinger.run(options);
+    } finally {
+      if (level) await this.refreshAccounts();
     }
   }
 
@@ -135,7 +165,7 @@ export class SchedulerService {
 
     if (targetClaudeIds.size === 0 && !includeAntigravity) return;
 
-    await this.pinger.run({
+    await this.runPing({
       action: "scheduled",
       dryRun: false,
       claudeAccountIds: Array.from(targetClaudeIds),
@@ -157,7 +187,7 @@ export class SchedulerService {
       }
       const acc = this.accounts.find((a) => a.id === params.accountId);
       if (acc && acc.provider === "antigravity") {
-        return this.pinger.run({
+        return this.runPing({
           action: "manual",
           dryRun: Boolean(params.dryRun),
           claudeAccountIds: [],
@@ -166,7 +196,7 @@ export class SchedulerService {
           onAccountsRefreshed: (fresh) => this.setAccountsFromPing(fresh),
         });
       }
-      return this.pinger.run({
+      return this.runPing({
         action: "manual",
         dryRun: Boolean(params.dryRun),
         claudeAccountIds: [params.accountId],
@@ -175,7 +205,7 @@ export class SchedulerService {
       });
     }
 
-    return this.pinger.run({
+    return this.runPing({
       action: "manual",
       dryRun: Boolean(params.dryRun),
       includeAntigravity: params.includeAntigravity ?? settings.antigravityPingEnabled,
@@ -263,6 +293,7 @@ export class SchedulerService {
       lastRefreshAt: this.lastRefreshAt,
       hubError: this.hubError,
       pingInFlight: this.pinger.isInFlight(),
+      routing: this.router.getStatus(),
       settings,
       sharedComputed,
       nextRun: nextOverallRun,

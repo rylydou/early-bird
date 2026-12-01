@@ -243,6 +243,7 @@ function renderSharedScheduleEditor() {
   const sched = draftSettings.sharedSchedule;
   $("chkSchedulerEnabled").checked = draftSettings.schedulerEnabled;
   $("chkAntigravityEnabled").checked = draftSettings.antigravityPingEnabled;
+  $("chkRoutingEnabled").checked = draftSettings.routingEnabled;
   $("inputMaxTries").value = String(draftSettings.maxTries);
 
   const isAuto = sched.mode === "auto";
@@ -435,6 +436,11 @@ function renderAccounts(state) {
               <span class="account-email">${escapeHtml(acc.email)}</span>
               ${enabledBadge}
               ${statusBadge}
+              ${
+                state.settings.routingEnabled && state.routing && state.routing.preferredId === acc.id
+                  ? `<span class="badge badge-info" title="${escapeHtml(state.routing.reason)}">Gets new chats first</span>`
+                  : ""
+              }
             </div>
             <div class="account-meta">
               <span>${escapeHtml(lastPingText)}</span>
@@ -528,6 +534,22 @@ function renderAll(state) {
   const runningCount = claudeAccounts.filter((a) => a.quota.kind === "claude" && a.quota.windowRunning).length;
   $("statWindows").textContent = `${runningCount} / ${claudeAccounts.length} running`;
   $("statTz").textContent = state.timeZone;
+
+  const routing = state.routing;
+  const routingEl = $("statRouting");
+  if (!routing || !state.settings.routingEnabled) {
+    routingEl.innerHTML = `<span class="muted">Off (even split)</span>`;
+    routingEl.title = "";
+  } else if (routing.error) {
+    routingEl.innerHTML = `<span class="lvl-error">Error</span>`;
+    routingEl.title = routing.error;
+  } else if (routing.preferredEmail) {
+    routingEl.innerHTML = `<span class="lvl-success">${escapeHtml(routing.preferredEmail)}</span> first`;
+    routingEl.title = routing.reason;
+  } else {
+    routingEl.innerHTML = `<span class="muted">Even split</span>`;
+    routingEl.title = routing.reason;
+  }
 
   $("accountsSubtitle").textContent = state.lastRefreshAt
     ? `Updated ${formatRelativeIso(state.lastRefreshAt)} (${formatDateTimeInTz(
@@ -715,6 +737,10 @@ $("btnClearLog").addEventListener("click", async () => {
 
 $("chkSchedulerEnabled").addEventListener("change", (e) => {
   draftSettings.schedulerEnabled = e.target.checked;
+  setDirty(true);
+});
+$("chkRoutingEnabled").addEventListener("change", (e) => {
+  draftSettings.routingEnabled = e.target.checked;
   setDirty(true);
 });
 $("chkAntigravityEnabled").addEventListener("change", (e) => {

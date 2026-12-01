@@ -32,6 +32,7 @@ function makeClaude(id: string, email: string, reset5h: number | null, disabled 
     disabled,
     status: disabled ? "disabled" : "active",
     unavailable: false,
+    priority: 0,
     quota: {
       kind: "claude",
       reset5h,
@@ -121,6 +122,7 @@ describe("Pinger rotate-and-recheck loop", () => {
         claudePings += 1;
         return { sessionId: "s", status: 200 };
       },
+      async setPriority() {},
       async pingGemini() {
         geminiPings += 1;
         return { sessionId: "g", status: 200 };
@@ -161,6 +163,7 @@ describe("Pinger rotate-and-recheck loop", () => {
         pingCount += 1;
         return { sessionId: `sid-${pingCount}`, status: 200 };
       },
+      async setPriority() {},
       async pingGemini() {
         return { sessionId: "g", status: 200 };
       },
@@ -195,6 +198,7 @@ describe("Pinger rotate-and-recheck loop", () => {
         pingCount += 1;
         return { sessionId: `sid-${pingCount}`, status: 200 };
       },
+      async setPriority() {},
       async pingGemini() {
         return { sessionId: "g", status: 200 };
       },

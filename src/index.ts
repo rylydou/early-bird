@@ -2,6 +2,7 @@ import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { HubClient } from "./hub.ts";
 import { Pinger } from "./pinger.ts";
+import { Router } from "./router.ts";
 import { SchedulerService } from "./scheduler.ts";
 import { Store } from "./store.ts";
 
@@ -10,7 +11,8 @@ const startedAtMs = Date.now();
 const store = new Store(config.dataDir);
 const hub = new HubClient(config);
 const pinger = new Pinger(config, hub, store);
-const scheduler = new SchedulerService(config, hub, store, pinger);
+const router = new Router(hub, store);
+const scheduler = new SchedulerService(config, hub, store, pinger, router);
 const app = createApp({ config, store, scheduler, startedAtMs });
 
 scheduler.start();

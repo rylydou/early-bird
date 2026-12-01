@@ -11,6 +11,7 @@ interface RawAuthFile {
   disabled?: boolean;
   status?: string;
   unavailable?: boolean;
+  priority?: number | string;
   quota?: {
     observed_at?: string;
     signals?: Record<string, string | number | boolean | undefined>;
@@ -109,6 +110,7 @@ export function parseAuthFiles(rawFiles: RawAuthFile[], nowSec = Math.floor(Date
       disabled: Boolean(file.disabled),
       status: file.status || (file.disabled ? "disabled" : "active"),
       unavailable: Boolean(file.unavailable),
+      priority: parseOptionalInt(file.priority) ?? 0,
       quota,
     });
   }
@@ -130,6 +132,7 @@ export interface HubClientLike {
   fetchAccounts(): Promise<HubAccount[]>;
   pingClaude(): Promise<{ sessionId: string; status: number }>;
   pingGemini(): Promise<{ sessionId: string; status: number }>;
+  setPriority(name: string, priority: number): Promise<void>;
 }
 
 export class HubClient implements HubClientLike {
@@ -155,6 +158,27 @@ export class HubClient implements HubClientLike {
 
     const data = (await res.json()) as RawAuthFilesResponse;
     return parseAuthFiles(data.files ?? []);
+  }
+
+  /** Set an account's routing priority. Applies right away and is saved in its auth file. */
+  async setPriority(name: string, priority: number): Promise<void> {
+    if (!this.config.hubManagementKey) {
+      throw new Error("HUB_MANAGEMENT_KEY is not configured");
+    }
+    const res = await fetch(`${this.config.hubUrl}/v0/management/auth-files/fields`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${this.config.hubManagementKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name, priority }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`Hub priority update failed (${res.status}): ${body.slice(0, 200)}`);
+    }
+    await res.text().catch(() => "");
   }
 
   async pingClaude(): Promise<{ sessionId: string; status: number }> {
