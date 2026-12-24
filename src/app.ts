@@ -24,9 +24,15 @@ export function createApp(deps: {
       uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000),
       timeZone: config.timeZone,
       hubConfigured: state.hubConfigured,
+      hubOk: scheduler.isHubOk(),
       lastRefreshAt: state.lastRefreshAt,
       hubError: state.hubError,
     });
+  });
+
+  // Login health for monitoring: broken logins and failing renewals.
+  app.get("/api/logins", (c) => {
+    return c.json(scheduler.getLoginsReport());
   });
 
   app.get("/api/state", (c) => {

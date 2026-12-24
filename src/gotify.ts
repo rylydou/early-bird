@@ -6,6 +6,13 @@ export interface GotifyResult {
   error?: string;
 }
 
+/** Sends an alert. `sent` is false when alerts aren't set up. */
+export type Notifier = (title: string, message: string, priority: number) => Promise<GotifyResult>;
+
+export function gotifyNotifier(config: AppConfig): Notifier {
+  return (title, message, priority) => sendGotifyAlert(config, title, message, priority);
+}
+
 export async function sendGotifyAlert(
   config: AppConfig,
   title: string,

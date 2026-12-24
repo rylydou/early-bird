@@ -1,5 +1,7 @@
 import { isGotifyConfigured, type AppConfig } from "./config.ts";
+import { gotifyNotifier, type Notifier } from "./gotify.ts";
 import type { HubClientLike } from "./hub.ts";
+import { checkLogins, SignInReminder, type LoginsReport } from "./logins.ts";
 import type { Pinger, PingOptions } from "./pinger.ts";
 import type { Router } from "./router.ts";
 import {
@@ -25,14 +27,18 @@ export class SchedulerService {
   private hubError: string | null = null;
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly reminder: SignInReminder;
 
   constructor(
     private readonly config: AppConfig,
     private readonly hub: HubClientLike,
     private readonly store: Store,
     private readonly pinger: Pinger,
-    private readonly router: Router
-  ) {}
+    private readonly router: Router,
+    notify?: Notifier
+  ) {
+    this.reminder = new SignInReminder(store, notify ?? gotifyNotifier(config), config.timeZone);
+  }
 
   start(): void {
     // Initial hub fetch immediately (non-blocking)
@@ -65,6 +71,11 @@ export class SchedulerService {
       // Pings level priorities on purpose; leave them alone until the run ends.
       if (!this.pinger.isInFlight()) {
         await this.applyRouting();
+      }
+      try {
+        await this.reminder.check(this.getLoginsReport());
+      } catch (err) {
+        console.warn("[early-bird] sign-in reminder check failed:", err);
       }
       return fresh;
     } catch (err) {
@@ -213,6 +224,21 @@ export class SchedulerService {
     });
   }
 
+  /** True once the hub has answered and its last refresh worked. */
+  isHubOk(): boolean {
+    return this.hubError === null && this.lastRefreshAt !== null;
+  }
+
+  /** Login health, judged as of the last successful refresh so stale data isn't misread. */
+  getLoginsReport(): LoginsReport & { hubOk: boolean; checkedAt: string | null } {
+    const asOfMs = this.lastRefreshAt ? Date.parse(this.lastRefreshAt) : Date.now();
+    return {
+      ...checkLogins(this.accounts, asOfMs),
+      hubOk: this.isHubOk(),
+      checkedAt: this.lastRefreshAt,
+    };
+  }
+
   getDashboardState() {
     const now = new Date();
     const nowSec = Math.floor(now.getTime() / 1000);
@@ -294,6 +320,7 @@ export class SchedulerService {
       hubError: this.hubError,
       pingInFlight: this.pinger.isInFlight(),
       routing: this.router.getStatus(),
+      logins: this.getLoginsReport(),
       settings,
       sharedComputed,
       nextRun: nextOverallRun,

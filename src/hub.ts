@@ -10,8 +10,11 @@ interface RawAuthFile {
   label?: string;
   disabled?: boolean;
   status?: string;
+  status_message?: string;
   unavailable?: boolean;
   priority?: number | string;
+  created_at?: string;
+  last_refresh?: string;
   quota?: {
     observed_at?: string;
     signals?: Record<string, string | number | boolean | undefined>;
@@ -112,6 +115,9 @@ export function parseAuthFiles(rawFiles: RawAuthFile[], nowSec = Math.floor(Date
       unavailable: Boolean(file.unavailable),
       priority: parseOptionalInt(file.priority) ?? 0,
       quota,
+      createdAt: parseOptionalString(file.created_at),
+      lastRefresh: parseOptionalString(file.last_refresh),
+      statusMessage: parseOptionalString(file.status_message),
     });
   }
 

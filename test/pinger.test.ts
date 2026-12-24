@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AppConfig } from "../src/config.ts";
+import type { Notifier } from "../src/gotify.ts";
 import { parseAuthFiles, type HubClientLike } from "../src/hub.ts";
 import { Pinger } from "../src/pinger.ts";
 import { Store } from "../src/store.ts";
@@ -215,6 +216,135 @@ describe("Pinger rotate-and-recheck loop", () => {
     expect(res.tries).toBe(3);
     expect(pingCount).toBe(3);
     expect(res.stillIdle.map((a) => a.email)).toEqual(["stuck@example.com"]);
+    store.close();
+  });
+
+  test("skips accounts at their weekly limit", async () => {
+    const store = new Store(":memory:");
+    const nowSec = Math.floor(Date.now() / 1000);
+    let pingCount = 0;
+    const limited = makeClaude("c1", "limited@example.com", nowSec - 100);
+    if (limited.quota.kind === "claude") {
+      limited.quota.status7d = "rejected";
+      limited.quota.utilization7d = 1;
+    }
+
+    const hub: HubClientLike = {
+      async fetchAccounts() {
+        return [limited];
+      },
+      async pingClaude() {
+        pingCount += 1;
+        return { sessionId: "s", status: 200 };
+      },
+      async setPriority() {},
+      async pingGemini() {
+        return { sessionId: "g", status: 200 };
+      },
+    };
+
+    const pinger = new Pinger(TEST_CONFIG, hub, store);
+    const res = await pinger.run({ action: "scheduled", sleepFn: async () => {} });
+
+    expect(pingCount).toBe(0);
+    expect(res.ok).toBe(true);
+    expect(res.stillIdle).toEqual([]);
+    expect(store.getEvents().some((e) => e.result.includes("weekly limit"))).toBe(true);
+    store.close();
+  });
+});
+
+describe("Pinger alerts", () => {
+  function setup(state: { running: boolean; fail?: boolean }) {
+    const store = new Store(":memory:");
+    const calls: Array<{ title: string; priority: number }> = [];
+    const notify: Notifier = async (title, _message, priority) => {
+      calls.push({ title, priority });
+      return { sent: true, ok: true };
+    };
+    const hub: HubClientLike = {
+      async fetchAccounts() {
+        if (state.fail) throw new Error("hub unreachable");
+        const nowSec = Math.floor(Date.now() / 1000);
+        return [makeClaude("c1", "one@example.com", state.running ? nowSec + 3600 : nowSec - 100)];
+      },
+      async pingClaude() {
+        return { sessionId: "s", status: 200 };
+      },
+      async setPriority() {},
+      async pingGemini() {
+        return { sessionId: "g", status: 200 };
+      },
+    };
+    const pinger = new Pinger({ ...TEST_CONFIG, defaultMaxTries: 2 }, hub, store, notify);
+    const run = () => pinger.run({ action: "scheduled", sleepFn: async () => {} });
+    return { store, calls, run };
+  }
+
+  test("alerts once after 2 idle runs in a row, then once when it recovers", async () => {
+    const state = { running: false };
+    const { store, calls, run } = setup(state);
+
+    await run();
+    expect(calls.length).toBe(0);
+    await run();
+    expect(calls).toEqual([{ title: "Claude window not starting", priority: 5 }]);
+    await run();
+    expect(calls.length).toBe(1);
+
+    state.running = true;
+    await run();
+    expect(calls[1]).toEqual({ title: "Claude window starting again", priority: 4 });
+    await run();
+    expect(calls.length).toBe(2);
+    store.close();
+  });
+
+  test("a single idle run doesn't alert", async () => {
+    const state = { running: false };
+    const { store, calls, run } = setup(state);
+    await run();
+    state.running = true;
+    await run();
+    state.running = false;
+    await run();
+    expect(calls.length).toBe(0);
+    store.close();
+  });
+
+  test("a failed run alerts once, and once more when runs work again", async () => {
+    const state = { running: true, fail: true };
+    const { store, calls, run } = setup(state);
+    await run();
+    await run();
+    expect(calls).toEqual([{ title: "Scheduled ping failed", priority: 8 }]);
+    state.fail = false;
+    await run();
+    expect(calls[1]).toEqual({ title: "Scheduled pings working again", priority: 4 });
+    store.close();
+  });
+
+  test("manual pings never alert", async () => {
+    const state = { running: false };
+    const { store, calls } = setup(state);
+    const pinger = new Pinger(TEST_CONFIG, {
+      async fetchAccounts() {
+        return [makeClaude("c1", "one@example.com", Math.floor(Date.now() / 1000) - 100)];
+      },
+      async pingClaude() {
+        return { sessionId: "s", status: 200 };
+      },
+      async setPriority() {},
+      async pingGemini() {
+        return { sessionId: "g", status: 200 };
+      },
+    }, store, async (title, _m, priority) => {
+      calls.push({ title, priority });
+      return { sent: true, ok: true };
+    });
+    await pinger.run({ action: "manual", sleepFn: async () => {} });
+    await pinger.run({ action: "manual", sleepFn: async () => {} });
+    expect(calls.length).toBe(0);
     store.close();
   });
 });

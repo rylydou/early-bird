@@ -97,6 +97,25 @@ describe("HTTP API", () => {
     store.close();
   });
 
+  test("hubOk and /api/logins follow the hub", async () => {
+    const { app, store, scheduler } = setupApp();
+    let health = (await (await app.request("/healthz")).json()) as { hubOk: boolean };
+    expect(health.hubOk).toBe(false); // Hub not asked yet
+
+    await scheduler.refreshAccounts();
+    health = (await (await app.request("/healthz")).json()) as { hubOk: boolean };
+    expect(health.hubOk).toBe(true);
+
+    const res = await app.request("/api/logins");
+    expect(res.status).toBe(200);
+    const logins = (await res.json()) as { hubOk: boolean; broken: number; renewalOverdue: number; accounts: unknown[] };
+    expect(logins.hubOk).toBe(true);
+    expect(logins.broken).toBe(0);
+    expect(logins.renewalOverdue).toBe(0);
+    expect(logins.accounts.length).toBe(2);
+    store.close();
+  });
+
   test("POST /api/schedule/preview computes auto schedule", async () => {
     const { app, store } = setupApp();
     const res = await app.request("/api/schedule/preview", {

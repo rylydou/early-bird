@@ -26,7 +26,7 @@ export interface RoutingPick {
   reason: string;
 }
 
-function windowBlocked(
+export function windowBlocked(
   reset: number | null,
   utilization: number | null,
   status: string | null,

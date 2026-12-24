@@ -80,6 +80,23 @@ export class Store {
       .run("settings", JSON.stringify(settings));
   }
 
+  /** Read a JSON value saved with setJson, or the fallback. */
+  getJson<T>(key: string, fallback: T): T {
+    const row = this.db.query<{ value: string }, [string]>("SELECT value FROM kv WHERE key = ?").get(key);
+    if (!row) return fallback;
+    try {
+      return JSON.parse(row.value) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  setJson(key: string, value: unknown): void {
+    this.db
+      .query("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(key, JSON.stringify(value));
+  }
+
   getLastPings(): Record<string, string> {
     const rows = this.db.query<{ account_id: string; pinged_at: string }, []>("SELECT account_id, pinged_at FROM last_pings").all();
     const out: Record<string, string> = {};

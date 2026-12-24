@@ -16,8 +16,12 @@ Claude's rate limits run in 5-hour windows that start on the first message. By s
 - **Rotate-and-recheck loop:** sends a new random UUID in `X-Session-ID`, `X-Claude-Code-Session-Id`, and `metadata.user_id`, waits 2s, re-checks `auth-files`, and repeats up to `maxTries` (default 6) until every due target account has a running window.
 - **Ping now & Dry run** (all accounts or a single account).
 - **Activity log** (last 200 events) persisted in SQLite (`bun:sqlite`) under `DATA_DIR`.
-- **Optional Gotify alerts** when a scheduled run fails or leaves accounts still idle after all tries.
-- **`GET /healthz`** endpoint for container healthchecks.
+- **Optional Gotify alerts**, each sent once with a follow-up when it clears:
+  - A scheduled run can't reach the hub (priority 8).
+  - The same Claude account stays idle 2 scheduled runs in a row (priority 5). Accounts at their weekly limit are skipped, not pinged.
+  - A Claude login is 25 days old and should be signed in again soon (priority 4). Hub logins have stopped renewing about 30 days after sign-in.
+- **`GET /healthz`** endpoint for container healthchecks. `hubOk` says whether the last hub refresh worked.
+- **`GET /api/logins`** for monitoring: counts of `broken` logins (the hub says unauthorized or invalid_grant) and `renewalOverdue` Claude logins (not renewed for over 5 hours; the hub renews them with about 4 of their 8 hours left), plus each account's sign-in age.
 
 ## Environment Variables
 

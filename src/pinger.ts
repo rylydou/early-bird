@@ -1,9 +1,19 @@
 import type { AppConfig } from "./config.ts";
-import { sendGotifyAlert } from "./gotify.ts";
+import { gotifyNotifier, type Notifier } from "./gotify.ts";
 import type { HubClientLike } from "./hub.ts";
+import { windowBlocked } from "./router.ts";
 import { formatUnixHHMM } from "./schedule.ts";
 import type { Store } from "./store.ts";
 import type { HubAccount, PingRunResult } from "./types.ts";
+
+/** Alert when the same account stays idle this many scheduled runs in a row. */
+export const IDLE_ALERT_RUNS = 2;
+
+interface IdleStreak {
+  email: string;
+  count: number;
+  alerted: boolean;
+}
 
 export interface PingOptions {
   dryRun?: boolean;
@@ -25,14 +35,24 @@ function isClaudeRunning(acc: HubAccount, nowSec: number): boolean {
   return acc.quota.reset5h !== null && acc.quota.reset5h > nowSec;
 }
 
+/** At its weekly limit, so a ping can't start a window until the weekly reset. */
+function isWeeklyLimited(acc: HubAccount, nowSec: number): boolean {
+  const q = acc.quota;
+  return q.kind === "claude" && windowBlocked(q.reset7d, q.utilization7d, q.status7d, nowSec);
+}
+
 export class Pinger {
   private inFlight = false;
+  private readonly notify: Notifier;
 
   constructor(
     private readonly config: AppConfig,
     private readonly hub: HubClientLike,
-    private readonly store: Store
-  ) {}
+    private readonly store: Store,
+    notify?: Notifier
+  ) {
+    this.notify = notify ?? gotifyNotifier(config);
+  }
 
   isInFlight(): boolean {
     return this.inFlight;
@@ -80,6 +100,11 @@ export class Pinger {
         }
       }
 
+      // A ping can't start a window on an account at its weekly limit, so leave those out.
+      const weeklyLimited = due.filter((a) => isWeeklyLimited(a, nowSec));
+      const skippedIds = new Set(weeklyLimited.map((a) => a.id));
+      due = due.filter((a) => !skippedIds.has(a.id));
+
       const dueBeforeEmails = due.map((a) => a.email);
       const started: PingRunResult["started"] = [];
       const startedIds = new Set<string>();
@@ -100,6 +125,9 @@ export class Pinger {
         }
         if (alreadyRunning.length > 0 && due.length > 0) {
           parts.push(`already running: ${alreadyRunning.map((a) => a.email).join(", ")}`);
+        }
+        if (weeklyLimited.length > 0) {
+          parts.push(`at weekly limit, skipped: ${weeklyLimited.map((a) => a.email).join(", ")}`);
         }
         if (options.includeAntigravity) {
           parts.push(`would send 1 best-effort Gemini ping (${this.config.geminiModel})`);
@@ -135,6 +163,16 @@ export class Pinger {
         };
       }
 
+      for (const acc of weeklyLimited) {
+        const reset7d = acc.quota.kind === "claude" ? acc.quota.reset7d : null;
+        this.store.addEvent({
+          account: acc.email,
+          action: logAction,
+          result: `At its weekly limit until ${formatUnixHHMM(reset7d, this.config.timeZone)}, skipped`,
+          level: "info",
+        });
+      }
+
       // Real ping loop: rotate-and-recheck
       let tries = 0;
       while (due.length > 0 && tries < maxTries) {
@@ -168,7 +206,12 @@ export class Pinger {
         }
 
         due = accounts.filter(
-          (a) => targetIds.has(a.id) && a.provider === "claude" && !a.disabled && !isClaudeRunning(a, checkNowSec)
+          (a) =>
+            targetIds.has(a.id) &&
+            !skippedIds.has(a.id) &&
+            a.provider === "claude" &&
+            !a.disabled &&
+            !isClaudeRunning(a, checkNowSec)
         );
       }
 
@@ -228,18 +271,10 @@ export class Pinger {
         }
       }
 
-      // Gotify alert if a scheduled run left accounts still not running
-      if (options.action === "scheduled" && stillIdle.length > 0) {
-        const msg = `Still not running after ${tries} ping(s): ${stillIdle.map((a) => a.email).join(", ")}`;
-        const gotify = await sendGotifyAlert(this.config, "early-bird: window ping incomplete", msg, 7);
-        if (gotify.sent) {
-          this.store.addEvent({
-            account: "gotify",
-            action: "gotify",
-            result: gotify.ok ? `Sent alert: ${msg}` : `Alert failed: ${gotify.error}`,
-            level: gotify.ok ? "warn" : "error",
-          });
-        }
+      if (options.action === "scheduled") {
+        const healthyIds = [...started.map((s) => s.id), ...alreadyRunning.map((a) => a.id)];
+        await this.trackIdleStreaks(stillIdle, healthyIds, tries);
+        await this.trackRunFailure(null);
       }
 
       const summaryParts: string[] = [];
@@ -287,20 +322,7 @@ export class Pinger {
       });
 
       if (!dryRun && options.action === "scheduled") {
-        const gotify = await sendGotifyAlert(
-          this.config,
-          "early-bird: scheduled ping failed",
-          msg,
-          8
-        );
-        if (gotify.sent) {
-          this.store.addEvent({
-            account: "gotify",
-            action: "gotify",
-            result: gotify.ok ? `Sent failure alert` : `Alert failed: ${gotify.error}`,
-            level: gotify.ok ? "warn" : "error",
-          });
-        }
+        await this.trackRunFailure(msg);
       }
 
       return {
@@ -321,5 +343,67 @@ export class Pinger {
     } finally {
       this.inFlight = false;
     }
+  }
+
+  /**
+   * Alert once when an account stays idle IDLE_ALERT_RUNS scheduled runs in a row,
+   * and once more when it starts a window again.
+   */
+  private async trackIdleStreaks(
+    stillIdle: Array<{ id: string; email: string }>,
+    healthyIds: string[],
+    tries: number
+  ): Promise<void> {
+    const streaks = this.store.getJson<Record<string, IdleStreak>>("idle_streaks", {});
+    for (const acc of stillIdle) {
+      const streak = streaks[acc.id] ?? { email: acc.email, count: 0, alerted: false };
+      streak.email = acc.email;
+      streak.count += 1;
+      if (streak.count >= IDLE_ALERT_RUNS && !streak.alerted) {
+        streak.alerted = await this.alert(
+          "Claude window not starting",
+          `${acc.email} stayed idle after ${tries} ping(s) at the last ${streak.count} scheduled times. ` +
+            `Check its login and cooldowns in the hub's web panel.`,
+          5
+        );
+      }
+      streaks[acc.id] = streak;
+    }
+    for (const id of healthyIds) {
+      const streak = streaks[id];
+      if (!streak) continue;
+      if (streak.alerted) {
+        await this.alert("Claude window starting again", `${streak.email} started a window again.`, 4);
+      }
+      delete streaks[id];
+    }
+    this.store.setJson("idle_streaks", streaks);
+  }
+
+  /** Alert on the first failed scheduled run in a row, and once when runs work again. */
+  private async trackRunFailure(error: string | null): Promise<void> {
+    const alerted = this.store.getJson<boolean>("run_failure_alerted", false);
+    if (error !== null && !alerted) {
+      if (await this.alert("Scheduled ping failed", error, 8)) {
+        this.store.setJson("run_failure_alerted", true);
+      }
+    } else if (error === null && alerted) {
+      await this.alert("Scheduled pings working again", "The last scheduled ping run reached the hub.", 4);
+      this.store.setJson("run_failure_alerted", false);
+    }
+  }
+
+  /** Send an alert and log it. True if it was delivered. */
+  private async alert(title: string, message: string, priority: number): Promise<boolean> {
+    const res = await this.notify(title, message, priority);
+    if (res.sent) {
+      this.store.addEvent({
+        account: "gotify",
+        action: "gotify",
+        result: res.ok ? `Sent alert: ${title}. ${message}` : `Alert failed: ${res.error}`,
+        level: !res.ok ? "error" : priority >= 5 ? "warn" : "info",
+      });
+    }
+    return res.sent && res.ok;
   }
 }
