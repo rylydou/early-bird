@@ -16,6 +16,7 @@ const CFG: AppConfig = {
   timeZone: "America/Chicago",
   gotifyUrl: "",
   gotifyToken: "",
+  hubPanelUrl: "",
   dataDir: ":memory:",
   claudeModel: "claude-haiku-5-5",
   geminiModel: "gemini-4-neon",
@@ -108,10 +109,9 @@ describe("HTTP API", () => {
 
     const res = await app.request("/api/logins");
     expect(res.status).toBe(200);
-    const logins = (await res.json()) as { hubOk: boolean; broken: number; renewalOverdue: number; accounts: unknown[] };
+    const logins = (await res.json()) as { hubOk: boolean; problems: number; accounts: unknown[] };
     expect(logins.hubOk).toBe(true);
-    expect(logins.broken).toBe(0);
-    expect(logins.renewalOverdue).toBe(0);
+    expect(logins.problems).toBe(0);
     expect(logins.accounts.length).toBe(2);
     store.close();
   });

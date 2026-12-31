@@ -120,10 +120,18 @@ export interface HubAccount {
   /** Hub routing priority (higher goes first). 0 when unset. */
   priority: number;
   quota: AccountQuota;
-  /** When this login was signed in on the hub (ISO), if known. */
-  createdAt?: string | null;
-  /** When the hub last renewed this login's access token (ISO), if known. */
-  lastRefresh?: string | null;
+  /** The hub can't renew this login anymore; only a new sign-in fixes it. */
+  requiresSignIn?: boolean;
+  /** The hub's word for how renewals are going, like "renewal_verified". */
+  renewalState?: string | null;
+  /** Why the last renewal failed, if it did. */
+  refreshError?: string | null;
+  /** When the current access token runs out (ISO). */
+  tokenExpiresAt?: string | null;
+  /** When the hub started using this login (ISO): a sign-in, or a hub restart. */
+  adoptedAt?: string | null;
+  /** Last successful renewal since then (ISO). */
+  lastRenewedAt?: string | null;
   /** The hub's latest error message for this account, if any. */
   statusMessage?: string | null;
 }

@@ -15,6 +15,7 @@ const TEST_CONFIG: AppConfig = {
   timeZone: "America/Chicago",
   gotifyUrl: "",
   gotifyToken: "",
+  hubPanelUrl: "",
   dataDir: ":memory:",
   claudeModel: "claude-haiku-5-5",
   geminiModel: "gemini-4-neon",
@@ -345,6 +346,35 @@ describe("Pinger alerts", () => {
     await pinger.run({ action: "manual", sleepFn: async () => {} });
     await pinger.run({ action: "manual", sleepFn: async () => {} });
     expect(calls.length).toBe(0);
+    store.close();
+  });
+
+  test("skips an account whose login has died, without an idle alert", async () => {
+    const store = new Store(":memory:");
+    const dead = {
+      ...makeClaude("dead", "dead@example.com", null),
+      requiresSignIn: true,
+      tokenExpiresAt: new Date(Date.now() - 60_000).toISOString(),
+    };
+    let pings = 0;
+    const hub: HubClientLike = {
+      fetchAccounts: async () => [dead],
+      pingClaude: async () => {
+        pings += 1;
+        return { sessionId: "s", status: 200 };
+      },
+      pingGemini: async () => ({ sessionId: "g", status: 200 }),
+      setPriority: async () => {},
+    };
+    const alerts: string[] = [];
+    const pinger = new Pinger(TEST_CONFIG, hub, store, async (title) => {
+      alerts.push(title);
+      return { sent: true, ok: true };
+    });
+    for (let i = 0; i < 3; i++) await pinger.run({ action: "scheduled", sleepFn: async () => {} });
+    expect(pings).toBe(0);
+    expect(alerts).toEqual([]);
+    expect(store.getEvents()[0].result).toContain("Needs a new sign-in");
     store.close();
   });
 });

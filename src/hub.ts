@@ -13,8 +13,12 @@ interface RawAuthFile {
   status_message?: string;
   unavailable?: boolean;
   priority?: number | string;
-  created_at?: string;
-  last_refresh?: string;
+  requires_sign_in?: boolean;
+  renewal_state?: string;
+  refresh_error?: { code?: string; message?: string };
+  access_token_expires_at?: string;
+  adopted_at?: string;
+  last_renewal_verified_at?: string;
   quota?: {
     observed_at?: string;
     signals?: Record<string, string | number | boolean | undefined>;
@@ -115,8 +119,14 @@ export function parseAuthFiles(rawFiles: RawAuthFile[], nowSec = Math.floor(Date
       unavailable: Boolean(file.unavailable),
       priority: parseOptionalInt(file.priority) ?? 0,
       quota,
-      createdAt: parseOptionalString(file.created_at),
-      lastRefresh: parseOptionalString(file.last_refresh),
+      requiresSignIn: Boolean(file.requires_sign_in),
+      renewalState: parseOptionalString(file.renewal_state),
+      refreshError: file.refresh_error
+        ? [file.refresh_error.code, file.refresh_error.message].filter(Boolean).join(": ") || "unknown"
+        : null,
+      tokenExpiresAt: parseOptionalString(file.access_token_expires_at),
+      adoptedAt: parseOptionalString(file.adopted_at),
+      lastRenewedAt: parseOptionalString(file.last_renewal_verified_at),
       statusMessage: parseOptionalString(file.status_message),
     });
   }
@@ -148,7 +158,7 @@ export class HubClient implements HubClientLike {
     if (!this.config.hubManagementKey) {
       throw new Error("HUB_MANAGEMENT_KEY is not configured");
     }
-    const res = await fetch(`${this.config.hubUrl}/v0/management/auth-files`, {
+    const res = await fetch(`${this.config.hubUrl}/v8/management/credentials`, {
       method: "GET",
       headers: {
         Authorization: `Bearer ${this.config.hubManagementKey}`,
@@ -159,7 +169,7 @@ export class HubClient implements HubClientLike {
 
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      throw new Error(`Hub auth-files failed (${res.status}): ${body.slice(0, 200)}`);
+      throw new Error(`Hub account list failed (${res.status}): ${body.slice(0, 200)}`);
     }
 
     const data = (await res.json()) as RawAuthFilesResponse;

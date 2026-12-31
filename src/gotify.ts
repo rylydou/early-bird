@@ -7,17 +7,24 @@ export interface GotifyResult {
 }
 
 /** Sends an alert. `sent` is false when alerts aren't set up. */
-export type Notifier = (title: string, message: string, priority: number) => Promise<GotifyResult>;
+export type Notifier = (
+  title: string,
+  message: string,
+  priority: number,
+  /** Opened when the notification is tapped. */
+  clickUrl?: string
+) => Promise<GotifyResult>;
 
 export function gotifyNotifier(config: AppConfig): Notifier {
-  return (title, message, priority) => sendGotifyAlert(config, title, message, priority);
+  return (title, message, priority, clickUrl) => sendGotifyAlert(config, title, message, priority, clickUrl);
 }
 
 export async function sendGotifyAlert(
   config: AppConfig,
   title: string,
   message: string,
-  priority = 7
+  priority = 7,
+  clickUrl?: string
 ): Promise<GotifyResult> {
   if (!isGotifyConfigured(config)) {
     return { sent: false, ok: true };
@@ -30,7 +37,12 @@ export async function sendGotifyAlert(
         "Content-Type": "application/json",
         "X-Gotify-Key": config.gotifyToken,
       },
-      body: JSON.stringify({ title, message, priority }),
+      body: JSON.stringify({
+        title,
+        message,
+        priority,
+        ...(clickUrl ? { extras: { "client::notification": { click: { url: clickUrl } } } } : {}),
+      }),
       signal: AbortSignal.timeout(15_000),
     });
 

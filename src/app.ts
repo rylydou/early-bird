@@ -30,7 +30,7 @@ export function createApp(deps: {
     });
   });
 
-  // Login health for monitoring: broken logins and failing renewals.
+  // Login health for monitoring: accounts that need attention.
   app.get("/api/logins", (c) => {
     return c.json(scheduler.getLoginsReport());
   });

@@ -1,7 +1,7 @@
 import { isGotifyConfigured, type AppConfig } from "./config.ts";
 import { gotifyNotifier, type Notifier } from "./gotify.ts";
 import type { HubClientLike } from "./hub.ts";
-import { checkLogins, SignInReminder, type LoginsReport } from "./logins.ts";
+import { LoginMonitor, type LoginsReport } from "./logins.ts";
 import type { Pinger, PingOptions } from "./pinger.ts";
 import type { Router } from "./router.ts";
 import {
@@ -27,7 +27,7 @@ export class SchedulerService {
   private hubError: string | null = null;
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
-  private readonly reminder: SignInReminder;
+  private readonly logins: LoginMonitor;
 
   constructor(
     private readonly config: AppConfig,
@@ -37,7 +37,12 @@ export class SchedulerService {
     private readonly router: Router,
     notify?: Notifier
   ) {
-    this.reminder = new SignInReminder(store, notify ?? gotifyNotifier(config), config.timeZone);
+    this.logins = new LoginMonitor(
+      store,
+      notify ?? gotifyNotifier(config),
+      config.timeZone,
+      config.hubPanelUrl
+    );
   }
 
   start(): void {
@@ -73,9 +78,9 @@ export class SchedulerService {
         await this.applyRouting();
       }
       try {
-        await this.reminder.check(this.getLoginsReport());
+        await this.logins.check(fresh);
       } catch (err) {
-        console.warn("[early-bird] sign-in reminder check failed:", err);
+        console.warn("[early-bird] login check failed:", err);
       }
       return fresh;
     } catch (err) {
@@ -233,7 +238,7 @@ export class SchedulerService {
   getLoginsReport(): LoginsReport & { hubOk: boolean; checkedAt: string | null } {
     const asOfMs = this.lastRefreshAt ? Date.parse(this.lastRefreshAt) : Date.now();
     return {
-      ...checkLogins(this.accounts, asOfMs),
+      ...this.logins.report(this.accounts, asOfMs),
       hubOk: this.isHubOk(),
       checkedAt: this.lastRefreshAt,
     };

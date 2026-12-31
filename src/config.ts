@@ -7,6 +7,8 @@ export interface AppConfig {
   timeZone: string;
   gotifyUrl: string;
   gotifyToken: string;
+  /** The hub's web panel, opened when a login alert is tapped. */
+  hubPanelUrl: string;
   dataDir: string;
   claudeModel: string;
   geminiModel: string;
@@ -47,6 +49,7 @@ export function loadConfig(): AppConfig {
     timeZone: validTz,
     gotifyUrl: stripTrailingSlash(env.GOTIFY_URL || ""),
     gotifyToken: (env.GOTIFY_TOKEN || "").trim(),
+    hubPanelUrl: (env.HUB_PANEL_URL || "").trim(),
     dataDir: (env.DATA_DIR || "./data").trim(),
     claudeModel: (env.CLAUDE_MODEL || "claude-haiku-5-5").trim(),
     geminiModel: (env.GEMINI_MODEL || "gemini-4-neon").trim(),

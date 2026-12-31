@@ -41,6 +41,13 @@ function isWeeklyLimited(acc: HubAccount, nowSec: number): boolean {
   return q.kind === "claude" && windowBlocked(q.reset7d, q.utilization7d, q.status7d, nowSec);
 }
 
+/** The hub can't renew this login, and its last access token has run out. */
+function isSignedOut(acc: HubAccount, nowSec: number): boolean {
+  if (!acc.requiresSignIn) return false;
+  const expiresMs = Date.parse(acc.tokenExpiresAt ?? "");
+  return !Number.isFinite(expiresMs) || expiresMs <= nowSec * 1000;
+}
+
 export class Pinger {
   private inFlight = false;
   private readonly notify: Notifier;
@@ -102,7 +109,9 @@ export class Pinger {
 
       // A ping can't start a window on an account at its weekly limit, so leave those out.
       const weeklyLimited = due.filter((a) => isWeeklyLimited(a, nowSec));
-      const skippedIds = new Set(weeklyLimited.map((a) => a.id));
+      // Neither can one whose login has died. The login alert covers those.
+      const signedOut = due.filter((a) => !weeklyLimited.includes(a) && isSignedOut(a, nowSec));
+      const skippedIds = new Set([...weeklyLimited, ...signedOut].map((a) => a.id));
       due = due.filter((a) => !skippedIds.has(a.id));
 
       const dueBeforeEmails = due.map((a) => a.email);
@@ -128,6 +137,9 @@ export class Pinger {
         }
         if (weeklyLimited.length > 0) {
           parts.push(`at weekly limit, skipped: ${weeklyLimited.map((a) => a.email).join(", ")}`);
+        }
+        if (signedOut.length > 0) {
+          parts.push(`needs a new sign-in, skipped: ${signedOut.map((a) => a.email).join(", ")}`);
         }
         if (options.includeAntigravity) {
           parts.push(`would send 1 best-effort Gemini ping (${this.config.geminiModel})`);
@@ -170,6 +182,15 @@ export class Pinger {
           action: logAction,
           result: `At its weekly limit until ${formatUnixHHMM(reset7d, this.config.timeZone)}, skipped`,
           level: "info",
+        });
+      }
+
+      for (const acc of signedOut) {
+        this.store.addEvent({
+          account: acc.email,
+          action: logAction,
+          result: "Needs a new sign-in on the hub, skipped",
+          level: "warn",
         });
       }
 
